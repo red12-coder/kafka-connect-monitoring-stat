@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Kafka Connect Monitor</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #f0f2f5; color: #222; padding: 1rem; }
+  h1 { font-size: 18px; font-weight: 500; margin-bottom: 1rem; }
+  .config { background: #fff; border-radius: 8px; padding: 1rem; border: 0.5px solid #e0e0e0; margin-bottom: 1rem; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .config label { font-size: 13px; color: #555; white-space: nowrap; }
+  input { padding: 6px 10px; border-radius: 6px; border: 0.5px solid #ccc; font-size: 13px; outline: none; }
+  button { padding: 6px 16px; border-radius: 6px; border: none; background: #185FA5; color: #fff; font-size: 13px; cursor: pointer; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #ccc; flex-shrink: 0; }
+  .status-dot.live { background: #639922; }
+  .status-dot.err  { background: #E24B4A; }
+  .status-text { font-size: 12px; color: #888; }
+  .err-box { background: #FCEBEB; border: 0.5px solid #F09595; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #A32D2D; margin-bottom: 1rem; display: none; line-height: 1.6; }
+  .section-title { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 0.05em; margin: 1.2rem 0 0.5rem; border-left: 3px solid #378ADD; padding-left: 8px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 10px; margin-bottom: 0.5rem; }
+  .card { background: #fff; border-radius: 8px; padding: 0.9rem 1rem; border: 0.5px solid #e0e0e0; }
+  .card-label { font-size: 11px; color: #888; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.03em; }
+  .card-value { font-size: 20px; font-weight: 500; }
+  .card-unit { font-size: 11px; color: #aaa; margin-top: 2px; }
+  .ok { color: #3B6D11; } .warn { color: #BA7517; } .danger { color: #A32D2D; }
+  .gauges { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap: 10px; margin-bottom: 0.5rem; }
+  .gauge-card { background: #fff; border-radius: 8px; padding: 0.9rem 1rem; border: 0.5px solid #e0e0e0; }
+  .gauge-label { font-size: 11px; color: #888; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.03em; }
+  .gauge-bg { background: #f0f0f0; border-radius: 4px; height: 10px; margin-bottom: 4px; }
+  .gauge-fill { height: 10px; border-radius: 4px; transition: width 0.4s ease; min-width: 2px; }
+  .gauge-text { font-size: 11px; color: #666; display: flex; justify-content: space-between; }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 0.5rem; }
+  .chart-box { background: #fff; border-radius: 8px; padding: 1rem; border: 0.5px solid #e0e0e0; }
+  .chart-title { font-size: 12px; color: #555; font-weight: 500; margin-bottom: 8px; }
+  .chart-wrap { position: relative; height: 160px; }
+  .rb-log { background: #fff; border-radius: 8px; padding: 1rem; border: 0.5px solid #e0e0e0; margin-top: 1rem; }
+  .rb-log-title { font-size: 12px; color: #555; font-weight: 500; margin-bottom: 8px; }
+  .rb-entry { font-size: 12px; color: #555; padding: 4px 0; border-bottom: 0.5px solid #f0f0f0; display: flex; gap: 12px; }
+  .rb-time { color: #aaa; flex-shrink: 0; }
+  .rb-state-1 { color: #BA7517; font-weight: 500; }
+  .rb-state-0 { color: #3B6D11; }
+  @media(max-width:600px){ .charts { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<h1>Kafka Connect — Live Monitor v5</h1>
+
+<div class="config">
+  <label>Prometheus:</label>
+  <input id="promUrl" value="http://172.X.X.X:9090" style="width:185px">
+  <label>Topic:</label>
+  <input id="topicName" value="new" style="width:75px">
+  <label>Group:</label>
+  <input id="groupName" value="connect-es-sink-new" style="width:165px">
+  <label>Connector:</label>
+  <input id="connName" value="es-sink-new" style="width:125px">
+  <button id="connectBtn">Connect</button>
+  <div class="status-dot" id="statusDot"></div>
+  <span class="status-text" id="statusText">Not connected</span>
+</div>
+
+<div class="err-box" id="errBox"></div>
+
+<!-- KAFKA TOPIC -->
+<div class="section-title">Kafka Topic</div>
+<div class="cards">
+  <div class="card"><div class="card-label">Consumer Lag</div><div class="card-value" id="v-lag">—</div><div class="card-unit">msgs not yet read</div></div>
+  <div class="card"><div class="card-label">Incoming Rate</div><div class="card-value" id="v-incoming">—</div><div class="card-unit">msg/sec into Kafka</div></div>
+  <div class="card"><div class="card-label">Incoming MB/s</div><div class="card-value" id="v-bytes">—</div><div class="card-unit">bytes into Kafka</div></div>
+  <div class="card"><div class="card-label">Read Rate</div><div class="card-value" id="v-rate">—</div><div class="card-unit">msg/sec → ES</div></div>
+</div>
+
+<!-- CONNECTOR -->
+<div class="section-title">Connector</div>
+<div class="cards">
+  <div class="card"><div class="card-label">Active Tasks</div><div class="card-value" id="v-tasks">—</div><div class="card-unit">running</div></div>
+  <div class="card"><div class="card-label">Rebalancing Now</div><div class="card-value" id="v-rb">—</div><div class="card-unit">active rebalance</div></div>
+  <div class="card"><div class="card-label">Rebalances / 30m</div><div class="card-value" id="v-rbfreq">—</div><div class="card-unit">frequency</div></div>
+  <div class="card"><div class="card-label">Bandwidth In</div><div class="card-value" id="v-bw-in">—</div><div class="card-unit">MB/s from Kafka</div></div>
+  <div class="card"><div class="card-label">Bandwidth Out</div><div class="card-value" id="v-bw-out">—</div><div class="card-unit">MB/s to ES</div></div>
+  <div class="card"><div class="card-label">CPU Load</div><div class="card-value" id="v-cpu">—</div><div class="card-unit">connect worker avg</div></div>
+</div>
+
+<!-- RESOURCE GAUGES -->
+<div class="section-title">Node Resources</div>
+<div class="gauges">
+  <div class="gauge-card">
+    <div class="gauge-label">JVM Heap (RAM inside JVM)</div>
+    <div class="gauge-bg"><div class="gauge-fill" id="g-heap" style="width:0%"></div></div>
+    <div class="gauge-text"><span id="g-heap-l">—</span><span id="g-heap-r">—</span></div>
+  </div>
+  <div class="gauge-card">
+    <div class="gauge-label">Total RAM Used</div>
+    <div class="gauge-bg"><div class="gauge-fill" id="g-ram" style="width:0%"></div></div>
+    <div class="gauge-text"><span id="g-ram-l">—</span><span id="g-ram-r">—</span></div>
+  </div>
+  <div class="gauge-card">
+    <div class="gauge-label">Disk Used</div>
+    <div class="gauge-bg"><div class="gauge-fill" id="g-disk" style="width:0%"></div></div>
+    <div class="gauge-text"><span id="g-disk-l">—</span><span id="g-disk-r">—</span></div>
+  </div>
+  <div class="gauge-card">
+    <div class="gauge-label">Disk I/O</div>
+    <div class="gauge-bg"><div class="gauge-fill" id="g-io" style="width:0%"></div></div>
+    <div class="gauge-text"><span id="g-io-l">—</span><span id="g-io-r">MB/s</span></div>
+  </div>
+  <div class="gauge-card">
+    <div class="gauge-label">Network In (node)</div>
+    <div class="gauge-bg"><div class="gauge-fill" id="g-netin" style="width:0%"></div></div>
+    <div class="gauge-text"><span id="g-netin-l">—</span><span id="g-netin-r">MB/s</span></div>
+  </div>
+  <div class="gauge-card">
+    <div class="gauge-label">Network Out (node)</div>
+    <div class="gauge-bg"><div class="gauge-fill" id="g-netout" style="width:0%"></div></div>
+    <div class="gauge-text"><span id="g-netout-l">—</span><span id="g-netout-r">MB/s</span></div>
+  </div>
+</div>
+
+<!-- CHARTS -->
+<div class="charts">
+  <div class="chart-box">
+    <div class="chart-title">Consumer lag — msgs not yet read from Kafka</div>
+    <div class="chart-wrap"><canvas id="cLag"></canvas></div>
+  </div>
+  <div class="chart-box">
+    <div class="chart-title">Incoming vs Read rate (msg/sec)</div>
+    <div class="chart-wrap"><canvas id="cCompare"></canvas></div>
+  </div>
+  <div class="chart-box">
+    <div class="chart-title">Connector bandwidth (MB/sec)</div>
+    <div class="chart-wrap"><canvas id="cBw"></canvas></div>
+  </div>
+  <div class="chart-box">
+    <div class="chart-title">Rebalance frequency (events over time)</div>
+    <div class="chart-wrap"><canvas id="cRb"></canvas></div>
+  </div>
+  <div class="chart-box">
+    <div class="chart-title">JVM Heap used (MB)</div>
+    <div class="chart-wrap"><canvas id="cHeap"></canvas></div>
+  </div>
+  <div class="chart-box">
+    <div class="chart-title">Total RAM used (GB)</div>
+    <div class="chart-wrap"><canvas id="cRam"></canvas></div>
+  </div>
+  <div class="chart-box">
+    <div class="chart-title">Disk used (GB)</div>
+    <div class="chart-wrap"><canvas id="cDisk"></canvas></div>
+  </div>
+  <div class="chart-box">
+    <div class="chart-title">CPU load %</div>
+    <div class="chart-wrap"><canvas id="cCpu"></canvas></div>
+  </div>
+</div>
+
+<!-- REBALANCE LOG -->
+<div class="rb-log">
+  <div class="rb-log-title">Rebalance Event Log</div>
+  <div id="rbLog"><div style="font-size:12px;color:#aaa">No rebalance events yet...</div></div>
+</div>
+
+<script src="chart.umd.js"></script>
+<script>
+var charts = {};
+var monitorInterval = null;
+var MAX_POINTS = 30;
+var prevRbState = 0;
+var rbEvents = [];
+var rbCount30m = 0;
+
+window.addEventListener('load', function() {
+  if (typeof Chart === 'undefined') {
+    showErr('Chart.js not loaded. Place chart.umd.js in same folder as this HTML file.');
+    return;
+  }
+  charts.lag     = buildLine('cLag',     '#E24B4A', 'messages');
+  charts.heap    = buildLine('cHeap',    '#7F77DD', 'MB');
+  charts.ram     = buildLine('cRam',     '#378ADD', 'GB');
+  charts.disk    = buildLine('cDisk',    '#D85A30', 'GB');
+  charts.cpu     = buildLine('cCpu',     '#BA7517', '%');
+  charts.compare = buildCompare('cCompare');
+  charts.bw      = buildBwChart('cBw');
+  charts.rb      = buildBar('cRb', '#D85A30', 'events');
+  document.getElementById('connectBtn').addEventListener('click', startMonitor);
+});
+
+function showErr(msg) {
+  var b = document.getElementById('errBox');
+  b.textContent = msg;
+  b.style.display = 'block';
+}
+
+var baseOpts = {
+  responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
+  plugins: { legend: { display: false } },
+  scales: {
+    x: { ticks: { font:{size:10}, maxTicksLimit:6, color:'#999' }, grid: { color:'rgba(0,0,0,0.04)' } },
+    y: { ticks: { font:{size:10}, color:'#999' }, grid: { color:'rgba(0,0,0,0.04)' }, beginAtZero: true }
+  }
+};
+
+function buildLine(id, color, yLabel) {
+  var opts = JSON.parse(JSON.stringify(baseOpts));
+  opts.scales.y.title = { display: true, text: yLabel, font:{size:10}, color:'#999' };
+  var ctx = document.getElementById(id).getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: Array(MAX_POINTS).fill(''),
+      datasets: [{ data: Array(MAX_POINTS).fill(null), borderColor: color, borderWidth: 1.5,
+        pointRadius: 0, tension: 0.3, fill: true, backgroundColor: color+'14' }] },
+    options: opts
+  });
+}
+
+function buildBar(id, color, yLabel) {
+  var opts = JSON.parse(JSON.stringify(baseOpts));
+  opts.scales.y.title = { display: true, text: yLabel, font:{size:10}, color:'#999' };
+  var ctx = document.getElementById(id).getContext('2d');
+  return new Chart(ctx, {
+    type: 'bar',
+    data: { labels: Array(MAX_POINTS).fill(''),
+      datasets: [{ data: Array(MAX_POINTS).fill(0), backgroundColor: color, borderRadius: 2 }] },
+    options: opts
+  });
+}
+
+function buildCompare(id) {
+  var ctx = document.getElementById(id).getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: Array(MAX_POINTS).fill(''),
+      datasets: [
+        { label:'Incoming', data: Array(MAX_POINTS).fill(null), borderColor:'#378ADD', borderWidth:1.5, pointRadius:0, tension:0.3, fill:false },
+        { label:'Read',     data: Array(MAX_POINTS).fill(null), borderColor:'#1D9E75', borderWidth:1.5, pointRadius:0, tension:0.3, fill:false }
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false, animation:{duration:200},
+      plugins:{ legend:{ display:true, labels:{ font:{size:10}, boxWidth:10 } } },
+      scales:{
+        x:{ ticks:{font:{size:10},maxTicksLimit:6,color:'#999'}, grid:{color:'rgba(0,0,0,0.04)'} },
+        y:{ ticks:{font:{size:10},color:'#999'}, grid:{color:'rgba(0,0,0,0.04)'},
+            title:{display:true,text:'msg/sec',font:{size:10},color:'#999'}, beginAtZero:true }
+      }
+    }
+  });
+}
+
+function buildBwChart(id) {
+  var ctx = document.getElementById(id).getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: Array(MAX_POINTS).fill(''),
+      datasets: [
+        { label:'In (Kafka→)',  data: Array(MAX_POINTS).fill(null), borderColor:'#1D9E75', borderWidth:1.5, pointRadius:0, tension:0.3, fill:false },
+        { label:'Out (→ES)',    data: Array(MAX_POINTS).fill(null), borderColor:'#D85A30', borderWidth:1.5, pointRadius:0, tension:0.3, fill:false }
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false, animation:{duration:200},
+      plugins:{ legend:{ display:true, labels:{ font:{size:10}, boxWidth:10 } } },
+      scales:{
+        x:{ ticks:{font:{size:10},maxTicksLimit:6,color:'#999'}, grid:{color:'rgba(0,0,0,0.04)'} },
+        y:{ ticks:{font:{size:10},color:'#999'}, grid:{color:'rgba(0,0,0,0.04)'},
+            title:{display:true,text:'MB/sec',font:{size:10},color:'#999'}, beginAtZero:true }
+      }
+    }
+  });
+}
+
+function push1(chart, val, label) {
+  chart.data.labels.push(label); chart.data.labels.shift();
+  chart.data.datasets[0].data.push(val); chart.data.datasets[0].data.shift();
+  chart.update('none');
+}
+
+function push2(chart, v1, v2, label) {
+  chart.data.labels.push(label); chart.data.labels.shift();
+  chart.data.datasets[0].data.push(v1); chart.data.datasets[0].data.shift();
+  chart.data.datasets[1].data.push(v2); chart.data.datasets[1].data.shift();
+  chart.update('none');
+}
+
+function gauge(barId, pct, leftId, leftVal, rightId, rightVal) {
+  var colors = { 'g-heap':'#7F77DD','g-ram':'#378ADD','g-disk':'#D85A30','g-io':'#1D9E75','g-netin':'#378ADD','g-netout':'#D85A30' };
+  var fill = document.getElementById(barId);
+  var clamp = Math.min(100, Math.max(0, pct || 0));
+  fill.style.width = clamp + '%';
+  fill.style.background = clamp > 85 ? '#E24B4A' : clamp > 65 ? '#BA7517' : (colors[barId] || '#378ADD');
+  if (leftId)  document.getElementById(leftId).textContent  = leftVal  || '—';
+  if (rightId) document.getElementById(rightId).textContent = rightVal || '—';
+}
+
+function logRebalance(state, time) {
+  var log = document.getElementById('rbLog');
+  var entry = document.createElement('div');
+  entry.className = 'rb-entry';
+  entry.innerHTML = '<span class="rb-time">' + time + '</span>' +
+    '<span class="' + (state ? 'rb-state-1' : 'rb-state-0') + '">' +
+    (state ? '⚡ Rebalance STARTED' : '✓ Rebalance COMPLETED') + '</span>';
+  if (log.firstChild && log.firstChild.textContent === 'No rebalance events yet...') log.innerHTML = '';
+  log.insertBefore(entry, log.firstChild);
+  if (log.children.length > 20) log.removeChild(log.lastChild);
+}
+
+function nowLabel() {
+  var d = new Date();
+  return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0')+':'+d.getSeconds().toString().padStart(2,'0');
+}
+
+async function promQ(base, q) {
+  var r = await fetch(base+'/api/v1/query?query='+encodeURIComponent(q));
+  if (!r.ok) throw new Error('Prometheus '+r.status);
+  var j = await r.json();
+  if (j.status==='success' && j.data.result.length>0)
+    return j.data.result.reduce(function(s,x){return s+parseFloat(x.value[1]);},0);
+  return null;
+}
+
+async function fetchMetrics() {
+  var base  = document.getElementById('promUrl').value.trim();
+  var topic = document.getElementById('topicName').value.trim();
+  var group = document.getElementById('groupName').value.trim();
+  var conn  = document.getElementById('connName').value.trim();
+  var label = nowLabel();
+
+  try {
+    // Kafka
+    var lag = await promQ(base,'sum(kafka_consumergroup_lag{consumergroup="'+group+'",topic="'+topic+'"})');
+    if (lag===null) lag = await promQ(base,'sum(kafka_consumergroup_lag{consumergroup="'+group+'"})');
+    var incoming = await promQ(base,'sum(kafka_broker_messages_in_per_sec{topic="'+topic+'"})');
+    if (incoming===null) incoming = await promQ(base,'sum(kafka_broker_messages_in_per_sec)');
+    var inBytes = await promQ(base,'sum(kafka_broker_bytes_in_per_sec{topic="'+topic+'"})');
+
+    // Connector
+    var rate  = await promQ(base,'sum(kafka_connect_sink_read_rate{connector="'+conn+'"})');
+    var rb    = await promQ(base,'sum(kafka_connect_rebalancing)');
+    var rbFreq= await promQ(base,'changes(kafka_connect_rebalancing[30m])');
+    var tasks = await promQ(base,'sum(kafka_connect_task_count)');
+
+    // Connector bandwidth
+    var bwIn  = await promQ(base,'sum(rate(kafka_connect_bytes_consumed_rate[1m]))/1024/1024');
+    if (bwIn===null) bwIn = inBytes!==null ? inBytes/1024/1024 : null;
+    var bwOut = await promQ(base,'sum(rate(node_network_transmit_bytes_total{device!="lo"}[1m]))/1024/1024');
+
+    // JVM
+    var heapU = await promQ(base,'sum(jvm_heap_used_bytes)');
+    var heapM = await promQ(base,'sum(jvm_heap_max_bytes)');
+    var cpu   = await promQ(base,'avg(jvm_cpu_load)*100');
+
+    // Node (node_exporter)
+    var ramTotal = await promQ(base,'sum(node_memory_MemTotal_bytes)');
+    var ramAvail = await promQ(base,'sum(node_memory_MemAvailable_bytes)');
+    var diskTotal= await promQ(base,'sum(node_filesystem_size_bytes{mountpoint="/"})');
+    var diskFree = await promQ(base,'sum(node_filesystem_free_bytes{mountpoint="/"})');
+    var diskR    = await promQ(base,'sum(rate(node_disk_read_bytes_total[1m]))/1024/1024');
+    var diskW    = await promQ(base,'sum(rate(node_disk_written_bytes_total[1m]))/1024/1024');
+    var netIn    = await promQ(base,'sum(rate(node_network_receive_bytes_total{device!="lo"}[1m]))/1024/1024');
+    var netOut   = await promQ(base,'sum(rate(node_network_transmit_bytes_total{device!="lo"}[1m]))/1024/1024');
+
+    // Compute
+    var lagR     = lag      !==null ? Math.round(lag)                                       : null;
+    var inR      = incoming !==null ? Math.round(incoming)                                  : null;
+    var bytesMB  = inBytes  !==null ? (inBytes/1024/1024).toFixed(1)                        : null;
+    var rateR    = rate     !==null ? Math.round(rate)                                      : null;
+    var cpuPct   = cpu      !==null ? Math.round(cpu)                                       : null;
+    var heapMB   = heapU    !==null ? Math.round(heapU/1024/1024)                           : null;
+    var heapMaxMB= heapM    !==null ? Math.round(heapM/1024/1024)                           : null;
+    var heapPct  = (heapMB&&heapMaxMB) ? Math.round(heapMB/heapMaxMB*100)                  : null;
+    var ramUsedGB= (ramTotal&&ramAvail) ? ((ramTotal-ramAvail)/1073741824).toFixed(1)        : null;
+    var ramTotGB = ramTotal !==null ? (ramTotal/1073741824).toFixed(1)                      : null;
+    var ramPct   = (ramUsedGB&&ramTotGB) ? Math.round(ramUsedGB/ramTotGB*100)               : null;
+    var diskUGB  = (diskTotal&&diskFree) ? ((diskTotal-diskFree)/1073741824).toFixed(1)     : null;
+    var diskTGB  = diskTotal!==null ? (diskTotal/1073741824).toFixed(1)                     : null;
+    var diskPct  = (diskUGB&&diskTGB) ? Math.round(diskUGB/diskTGB*100)                     : null;
+    var ioMB     = (diskR!==null&&diskW!==null) ? (diskR+diskW).toFixed(1)                  : null;
+    var ioPct    = ioMB!==null ? Math.min(100,Math.round(parseFloat(ioMB)/500*100))         : null;
+    var niMB     = netIn !==null ? netIn.toFixed(1)                                         : null;
+    var niPct    = niMB  !==null ? Math.min(100,Math.round(parseFloat(niMB)/1000*100))      : null;
+    var noMB     = netOut!==null ? netOut.toFixed(1)                                        : null;
+    var noPct    = noMB  !==null ? Math.min(100,Math.round(parseFloat(noMB)/1000*100))      : null;
+    var bwInMB   = bwIn  !==null ? bwIn.toFixed(1)                                         : null;
+    var bwOutMB  = bwOut !==null ? bwOut.toFixed(1)                                        : null;
+
+    // Cards
+    var vLag = document.getElementById('v-lag');
+    if (lagR!==null){ vLag.textContent=lagR.toLocaleString(); vLag.className='card-value '+(lagR>200000?'danger':lagR>50000?'warn':'ok'); }
+    else { vLag.textContent='N/A'; vLag.className='card-value warn'; showErr('Lag N/A — check kafka_exporter on port 9308'); }
+    document.getElementById('v-incoming').textContent = inR    !==null ? inR.toLocaleString()  : '—';
+    document.getElementById('v-bytes').textContent    = bytesMB!==null ? bytesMB               : '—';
+    document.getElementById('v-rate').textContent     = rateR  !==null ? rateR.toLocaleString(): '—';
+    document.getElementById('v-tasks').textContent    = tasks  !==null ? Math.round(tasks)     : '—';
+    var vRb = document.getElementById('v-rb');
+    if (rb!==null){ vRb.textContent=rb>0?'YES':'NO'; vRb.className='card-value '+(rb>0?'warn':'ok'); }
+    document.getElementById('v-rbfreq').textContent   = rbFreq !==null ? Math.round(rbFreq)    : '—';
+    document.getElementById('v-bw-in').textContent    = bwInMB !==null ? bwInMB                : '—';
+    document.getElementById('v-bw-out').textContent   = bwOutMB!==null ? bwOutMB               : '—';
+    document.getElementById('v-cpu').textContent      = cpuPct !==null ? cpuPct+'%'            : '—';
+
+    // Gauges
+    if (heapPct!==null) gauge('g-heap', heapPct, 'g-heap-l', heapMB+'MB used', 'g-heap-r', heapMaxMB+'MB max');
+    if (ramPct !==null) gauge('g-ram',  ramPct,  'g-ram-l',  ramUsedGB+'GB used', 'g-ram-r', ramTotGB+'GB total');
+    if (diskPct!==null) gauge('g-disk', diskPct, 'g-disk-l', diskUGB+'GB used', 'g-disk-r', diskTGB+'GB total');
+    if (ioPct  !==null) gauge('g-io',   ioPct,   'g-io-l',   ioMB+' MB/s', 'g-io-r', 'MB/s');
+    if (niPct  !==null) gauge('g-netin',niPct,   'g-netin-l',niMB+' MB/s', 'g-netin-r', 'MB/s');
+    if (noPct  !==null) gauge('g-netout',noPct,  'g-netout-l',noMB+' MB/s','g-netout-r','MB/s');
+
+    // Rebalance log
+    var rbNow = rb!==null ? Math.round(rb) : 0;
+    if (rbNow===1 && prevRbState===0) { logRebalance(1,label); rbCount30m++; }
+    if (rbNow===0 && prevRbState===1) { logRebalance(0,label); }
+    prevRbState = rbNow;
+
+    // Charts
+    push1(charts.lag,  lagR,  label);
+    push1(charts.heap, heapMB,label);
+    push1(charts.ram,  ramUsedGB!==null?parseFloat(ramUsedGB):null, label);
+    push1(charts.disk, diskUGB !==null?parseFloat(diskUGB):null,   label);
+    push1(charts.cpu,  cpuPct, label);
+    push2(charts.compare, inR, rateR, label);
+    push2(charts.bw, bwInMB!==null?parseFloat(bwInMB):null, bwOutMB!==null?parseFloat(bwOutMB):null, label);
+    push1(charts.rb,   rbNow, label);
+
+    document.getElementById('statusDot').className   = 'status-dot live';
+    document.getElementById('statusText').textContent = 'Live — '+label;
+    document.getElementById('errBox').style.display  = 'none';
+
+  } catch(e) {
+    document.getElementById('statusDot').className   = 'status-dot err';
+    document.getElementById('statusText').textContent = 'Error: '+e.message;
+    showErr('Fetch failed: '+e.message+' — check Prometheus URL');
+  }
+}
+
+function startMonitor() {
+  if (typeof charts.lag==='undefined') { showErr('Charts not ready — check chart.umd.js'); return; }
+  if (monitorInterval) clearInterval(monitorInterval);
+  fetchMetrics();
+  monitorInterval = setInterval(fetchMetrics, 5000);
+}
+</script>
+</body>
+</html>

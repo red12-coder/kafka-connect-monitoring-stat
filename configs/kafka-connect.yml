@@ -1,0 +1,46 @@
+lowercaseOutputName: true
+rules:
+  - pattern: 'kafka.connect<type=sink-task-metrics, connector=(.*), task=(.*)><>sink-record-lag-max'
+    name: kafka_connect_sink_lag
+    labels:
+      connector: "$1"
+      task: "$2"
+ 
+  - pattern: 'kafka.connect<type=sink-task-metrics, connector=(.*), task=(.*)><>sink-record-read-rate'
+    name: kafka_connect_sink_read_rate
+    labels:
+      connector: "$1"
+      task: "$2"
+ 
+  - pattern: 'kafka.connect<type=connect-worker-metrics><>task-count'
+    name: kafka_connect_task_count
+ 
+  - pattern: 'kafka.connect<type=connect-worker-metrics><>rebalancing'
+    name: kafka_connect_rebalancing
+ 
+  - pattern: 'kafka.consumer<type=consumer-fetch-manager-metrics, client-id=(.+)><>bytes-consumed-rate'
+    name: kafka_connect_bytes_consumed_rate
+    labels:
+      client: "$1"
+    type: GAUGE
+ 
+  - pattern: 'kafka.consumer<type=consumer-fetch-manager-metrics, client-id=(.+)><>records-consumed-rate'
+    name: kafka_connect_records_consumed_rate
+    labels:
+      client: "$1"
+    type: GAUGE
+ 
+  - pattern: java.lang<type=Memory><HeapMemoryUsage>used
+    name: jvm_heap_used_bytes
+ 
+  - pattern: java.lang<type=Memory><HeapMemoryUsage>max
+    name: jvm_heap_max_bytes
+ 
+  - pattern: java.lang<type=OperatingSystem><>ProcessCpuLoad
+    name: jvm_cpu_load
+ 
+  - pattern: java.lang<type=OperatingSystem><>TotalPhysicalMemorySize
+    name: os_total_memory_bytes
+ 
+  - pattern: java.lang<type=OperatingSystem><>FreePhysicalMemorySize
+    name: os_free_memory_bytes

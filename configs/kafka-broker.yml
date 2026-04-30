@@ -1,0 +1,21 @@
+lowercaseOutputName: true
+rules:
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=MessagesInPerSec, topic=(.+)><>OneMinuteRate'
+    name: kafka_broker_messages_in_per_sec
+    labels:
+      topic: "$1"
+    type: GAUGE
+ 
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=BytesInPerSec, topic=(.+)><>OneMinuteRate'
+    name: kafka_broker_bytes_in_per_sec
+    labels:
+      topic: "$1"
+    type: GAUGE
+ 
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=MessagesInPerSec><>OneMinuteRate'
+    name: kafka_broker_messages_in_per_sec_total
+    type: GAUGE
+ 
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=BytesInPerSec><>OneMinuteRate'
+    name: kafka_broker_bytes_in_per_sec_total
+    type: GAUGE
